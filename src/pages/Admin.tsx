@@ -16,6 +16,7 @@ import AdminContent from '../components/AdminContent';
 import AdminSettings from '../components/AdminSettings';
 import AdminSecurity from '../components/AdminSecurity';
 import AdminBrandMedia from '../components/AdminBrandMedia';
+import { applySeoMetadata } from '../utils/seo';
 
 const sections = [
   { id: 'overview', label: 'Overview', icon: BarChart3 }, { id: 'products', label: 'Products', icon: Watch },
@@ -33,7 +34,14 @@ export default function Admin() {
   const section = sections.some((item) => item.id === params.get('section')) ? params.get('section')! : 'overview';
   useEffect(() => {
     const sectionLabel = sections.find((item) => item.id === section)?.label ?? 'Overview';
-    document.title = `${sectionLabel} | ${settings.brandName} Admin`;
+    applySeoMetadata({
+      title: `${sectionLabel} | ${settings.brandName} Admin`,
+      description: `${settings.brandName} store administration workspace for catalog, orders, inventory, and brand media.`,
+      image: '/images/watch-03.jpg',
+      imageAlt: `${settings.brandName} store workspace`,
+      type: 'website',
+      siteName: settings.brandName,
+    });
   }, [section, settings.brandName]);
   if (!user || user.role !== 'admin') return <AdminLogin />;
   const select = (id: string) => { setParams(id === 'overview' ? {} : { section: id }); setMobileOpen(false); };

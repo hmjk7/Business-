@@ -6,6 +6,7 @@ import Footer from './Footer';
 import QuickView from './QuickView';
 import { useStore } from '../context/storeContext';
 import ProductImage from './ProductImage';
+import { applySeoMetadata, resolveStorefrontSeo } from '../utils/seo';
 
 export default function Layout({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -15,9 +16,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (location.hash) window.setTimeout(() => document.querySelector(location.hash)?.scrollIntoView({ behavior: 'smooth' }), 50);
     else window.scrollTo({ top: 0, behavior: 'instant' });
-    const title = location.pathname === '/' ? settings.siteTitle : `${location.pathname.split('/').filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(' · ')} | ${settings.brandName}`;
-    document.title = title;
-  }, [location.pathname, location.search, location.hash, settings.siteTitle, settings.brandName]);
+    applySeoMetadata(resolveStorefrontSeo(location.pathname, location.search, products, settings));
+  }, [location.pathname, location.search, location.hash, products, settings]);
   useEffect(() => {
     const scroll = () => setShowTop(window.scrollY > 600);
     window.addEventListener('scroll', scroll, { passive: true }); return () => window.removeEventListener('scroll', scroll);
