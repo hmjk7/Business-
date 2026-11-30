@@ -3,6 +3,7 @@ import { ArrowRight, BadgeCheck, Quote } from 'lucide-react';
 import ProductImage from './ProductImage';
 import { SectionHeading } from './Breadcrumbs';
 import { Stars } from './ProductCard';
+import { syncNewsletterSubscriber } from '../services/firebaseStore';
 import { readStorage, writeStorage } from '../utils/storage';
 
 export function Testimonials() {
@@ -20,8 +21,10 @@ export function Newsletter() {
   const subscribe = (event: FormEvent) => {
     event.preventDefault();
     if (!/^\S+@\S+\.\S+$/.test(email)) { setMessage('Please enter a valid email address.'); return; }
+    const normalized = email.trim().toLowerCase();
     const subscribers = readStorage<string[]>('tempo-subscribers', []);
-    writeStorage('tempo-subscribers', [...new Set([...subscribers, email])]);
+    writeStorage('tempo-subscribers', [...new Set([...subscribers, normalized])]);
+    void syncNewsletterSubscriber(normalized);
     setMessage('You’re on the list. Welcome to TEMPO.'); setEmail('');
   };
   return <section className="newsletter"><div className="newsletter-inner page-shell"><div><span className="eyebrow gold">THE TEMPO LETTER</span><h2>Join Our Newsletter</h2><p>Be the first to discover new arrivals, exclusive offers and timeless watch stories.</p></div><form onSubmit={subscribe} noValidate><label htmlFor="newsletter-email">Email address</label><div><input id="newsletter-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /><button className="btn btn-gold" type="submit">Subscribe <ArrowRight size={16} /></button></div><span className="form-message" aria-live="polite">{message}</span><small>By subscribing, you agree to receive TEMPO updates. Unsubscribe anytime.</small></form></div></section>;
