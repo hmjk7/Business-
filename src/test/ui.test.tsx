@@ -79,4 +79,16 @@ describe('customer interface workflows', () => {
     expect(store.cart[0]).toMatchObject({ productId: product.id, quantity: 1 });
     expect(document.querySelector('.product-rating-price')).toBeInTheDocument();
   });
+
+  it('allows selecting a watch finish swatch directly on the product card', async () => {
+    const product = initialProducts[0];
+    render(<StoreProvider><MemoryRouter><Capture /><ProductCard product={product} /></MemoryRouter></StoreProvider>);
+    const user = userEvent.setup();
+    const secondColor = product.colors[1];
+    const swatchButton = screen.getByRole('button', { name: `Select ${secondColor.name} finish for ${product.name}` });
+    await user.click(swatchButton);
+    expect(swatchButton).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: `Add ${product.name} to bag` }));
+    expect(store.cart[0]).toMatchObject({ productId: product.id, color: secondColor.name });
+  });
 });

@@ -114,4 +114,20 @@ describe('complete application route smoke tests', () => {
     expect(JSON.parse(localStorage.getItem('tempo-settings')!).brandName).toBe('AUREL');
     expect(document.title).toBe('Brand & Media | AUREL Admin');
   });
+
+  it('updates the storefront hero spotlight watch and cover image from Homepage content admin', async () => {
+    localStorage.setItem('tempo-user', JSON.stringify({ id: 'admin', name: 'Store Administrator', email: 'admin@tempo.demo', role: 'admin', addresses: [] }));
+    window.history.pushState({}, '', '/admin?section=content');
+    await act(async () => { render(<App />); });
+    fireEvent.change(await screen.findByLabelText(/Hero spotlight timepiece/i), { target: { value: 'p01' } });
+    fireEvent.change(screen.getByLabelText(/Hero cover background image URL/i), { target: { value: '/images/watch-01.jpg' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save homepage content/i }));
+    expect(await screen.findByText(/Store settings saved/i)).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/');
+    await act(async () => { render(<App />); });
+    expect(await screen.findByLabelText(/Featured timepiece: Meridian Automatic/i)).toBeInTheDocument();
+    expect(document.querySelector('.hero-cover-backdrop img')).toHaveAttribute('src', '/images/watch-01.jpg');
+  });
 });

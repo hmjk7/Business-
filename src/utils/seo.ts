@@ -115,8 +115,9 @@ export function resolveStorefrontSeo(
   );
 
   if (pathname === '/') {
-    const heroProduct = products.find((item) => item.id === 'p03') ?? products[0];
-    const heroImage = heroProduct?.images[0] ?? DEFAULT_OG_IMAGE;
+    const heroProduct = products.find((item) => item.id === settings.heroProductId) ?? products.find((item) => item.id === 'p03') ?? products[0];
+    const customHeroImage = settings.heroImageUrl?.trim();
+    const heroImage = (customHeroImage && !customHeroImage.startsWith('data:') ? customHeroImage : '') || heroProduct?.images[0] || DEFAULT_OG_IMAGE;
     return {
       title: settings.siteTitle,
       description: defaultDescription,

@@ -12,6 +12,8 @@ export const defaultSettings: Settings = {
   heroEyebrow: 'TIMELESS STYLE · FOR EVERY STORY',
   heroTitle: 'More Than\nJust Time',
   heroDescription: 'Discover a curated collection of watches that blend craftsmanship, style and performance for every moment in life.',
+  heroProductId: 'p03',
+  heroImageUrl: '',
   collectionEyebrow: 'THE MEN’S COLLECTION',
   collectionTitle: 'Crafted for What’s Next',
   collectionDescription: 'Precision, performance and timeless design for every journey.',

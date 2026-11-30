@@ -106,6 +106,8 @@ export interface Settings {
   heroEyebrow: string;
   heroTitle: string;
   heroDescription: string;
+  heroProductId: string;
+  heroImageUrl: string;
   collectionEyebrow: string;
   collectionTitle: string;
   collectionDescription: string;
