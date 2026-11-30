@@ -76,6 +76,7 @@ export interface Order {
   userId?: string;
   items: {
     productId: string;
+    sku?: string;
     name: string;
     image: string;
     unitPrice: number;
@@ -85,6 +86,10 @@ export interface Order {
   address: Address;
   payment: PaymentMethod;
   paymentReference?: string;
+  sellifyOrderNumber?: string;
+  trackingNumber?: string;
+  shippingCarrier?: string;
+  sellifySynced?: boolean;
   subtotal: number;
   discount: number;
   delivery: number;

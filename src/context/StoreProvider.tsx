@@ -23,6 +23,21 @@ import {
   syncSettings,
   syncTaxonomy,
 } from '../services/firebaseStore';
+import {
+  mapSellifyOrderToTempo,
+  mapSellifyProductToTempo,
+  type SellifyProduct,
+  type SellifyWebhookEvent,
+} from '../lib/sellifyMapper';
+import {
+  pullSellifyCategories,
+  pullSellifyOrders,
+  pullSellifyProducts,
+  pushOrderToSellify,
+  pushProductsToSellify,
+  subscribeSellifyWebhookEvents,
+  trackOrderInSellify,
+} from '../services/sellifyClient';
 
 function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings {
   const merged: Settings = { ...defaultSettings, ...(raw ?? {}) };
@@ -62,6 +77,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   wishlistRef.current = wishlist;
   const userRef = useRef(user);
   userRef.current = user;
+  const productsRef = useRef(products);
+  productsRef.current = products;
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
+  const customCategoriesRef = useRef(customCategories);
+  customCategoriesRef.current = customCategories;
+  const customBrandsRef = useRef(customBrands);
+  customBrandsRef.current = customBrands;
 
   useEffect(() => {
     let icon = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
@@ -128,6 +151,62 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, [user?.email, user?.role]);
+
+  useEffect(() => {
+    const builtinCats = new Set(['Smart', 'Classic', 'Luxury', 'Vintage', 'Sports', 'Digital', 'Couple', 'Minimalist', 'Kids']);
+
+    const applyWebhookUpsert = (incoming: SellifyProduct) => {
+      const existingList = productsRef.current;
+      const existing = existingList.find(
+        (item) =>
+          item.id === incoming.externalId ||
+          item.id === incoming.id ||
+          (incoming.sku && item.sku.toLowerCase() === incoming.sku.toLowerCase()),
+      );
+      const mapped = mapSellifyProductToTempo(incoming, existing);
+      const nextProducts = existing
+        ? existingList.map((item) => (item.id === existing.id ? mapped : item))
+        : [mapped, ...existingList];
+      setProducts(nextProducts);
+      void syncProduct(mapped);
+
+      const categoryName = mapped.category;
+      if (categoryName && !builtinCats.has(categoryName) && !customCategoriesRef.current.includes(categoryName)) {
+        const nextCats = [...customCategoriesRef.current, categoryName];
+        setCustomCategories(nextCats);
+        void syncTaxonomy({ customCategories: nextCats, customBrands: customBrandsRef.current });
+      }
+    };
+
+    const applyWebhookDelete = (keys: string[]) => {
+      if (keys.length === 0) return;
+      const normalized = new Set(keys.map((k) => k.toLowerCase()));
+      const existingList = productsRef.current;
+      const toRemove = existingList.filter(
+        (item) => normalized.has(item.id.toLowerCase()) || normalized.has(item.sku.toLowerCase()),
+      );
+      if (toRemove.length === 0) return;
+      const removedIds = new Set(toRemove.map((item) => item.id));
+      setProducts(existingList.filter((item) => !removedIds.has(item.id)));
+      toRemove.forEach((item) => void removeProduct(item.id));
+    };
+
+    return subscribeSellifyWebhookEvents({
+      onSnapshot: (snapshot) => {
+        if (snapshot.deletedKeys.length > 0) applyWebhookDelete(snapshot.deletedKeys);
+        snapshot.upserts.forEach((prod) => applyWebhookUpsert(prod));
+      },
+      onEvent: (event: SellifyWebhookEvent) => {
+        const prod = event.product;
+        if (!prod) return;
+        if (event.event === 'product.deleted' || prod.deleted) {
+          applyWebhookDelete([prod.externalId, prod.id, prod.sku].filter((v): v is string => Boolean(v)));
+        } else {
+          applyWebhookUpsert(prod);
+        }
+      },
+    });
+  }, []);
 
   const notify = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     window.dispatchEvent(new CustomEvent('tempo-toast', { detail: { message, type } }));
@@ -224,7 +303,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       address: { id: `address-${Date.now()}`, label: 'Delivery', fullName: form.fullName, phone: form.phone, division: form.division, district: form.district, area: form.area, address: form.address },
       items: cart.flatMap((item) => {
         const product = products.find((entry) => entry.id === item.productId);
-        return product ? [{ productId: product.id, name: product.name, image: product.images[0], unitPrice: product.price, quantity: item.quantity, variation: `${item.color} / ${item.strap}` }] : [];
+        return product ? [{ productId: product.id, sku: product.sku, name: product.name, image: product.images[0], unitPrice: product.price, quantity: item.quantity, variation: `${item.color} / ${item.strap}` }] : [];
       }),
       subtotal, discount, delivery, total: subtotal - discount + delivery, coupon: couponCode || undefined,
     };
@@ -236,6 +315,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setProducts(nextProducts);
     void syncOrder(order);
     void syncProductsBatch(nextProducts);
+    void pushOrderToSellify(order, products).then((res) => {
+      if (res.ok && res.data?.order) {
+        const updatedOrder: Order = {
+          ...order,
+          sellifyOrderNumber: res.data.order.orderNumber || order.id,
+          trackingNumber: res.data.order.trackingNumber,
+          shippingCarrier: res.data.order.shippingCarrier,
+          sellifySynced: true,
+        };
+        setOrders((previous) => previous.map((entry) => (entry.id === order.id ? updatedOrder : entry)));
+        void syncOrder(updatedOrder);
+      }
+    });
     if (user) {
       const nextUser: User = { ...user, addresses: [order.address, ...user.addresses.filter((address) => address.address !== order.address.address)] };
       setUser(nextUser);
@@ -249,6 +341,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const saveProduct = (product: Product) => {
     setProducts(products.some((item) => item.id === product.id) ? products.map((item) => item.id === product.id ? product : item) : [product, ...products]);
     void syncProduct(product);
+    void pushProductsToSellify([product]);
     notify(`${product.name} saved to the catalog.`);
   };
   const deleteProduct = (productId: string) => {
@@ -314,6 +407,105 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       customBrands: kind === 'brand' ? nextList : customBrands,
     });
   };
+  const syncCatalogWithSellify = async (): Promise<boolean> => {
+    const res = await pushProductsToSellify(productsRef.current);
+    if (!res.ok) {
+      notify(res.error || 'Unable to sync catalog with Sellify. Check server .env settings.', 'error');
+      return false;
+    }
+    notify(`Synced ${res.data?.syncedCount ?? productsRef.current.length} products to Sellify Dashboard.`);
+    return true;
+  };
+
+  const pullCatalogFromSellify = async (): Promise<boolean> => {
+    const [prodRes, catRes] = await Promise.all([pullSellifyProducts(), pullSellifyCategories()]);
+    if (!prodRes.ok || !prodRes.data) {
+      notify(prodRes.error || 'Unable to pull catalog from Sellify. Check server .env settings.', 'error');
+      return false;
+    }
+
+    let nextProducts = [...productsRef.current];
+    for (const sellifyProd of prodRes.data.products ?? []) {
+      const existing = nextProducts.find(
+        (item) =>
+          item.id === sellifyProd.externalId ||
+          item.id === sellifyProd.id ||
+          (sellifyProd.sku && item.sku.toLowerCase() === sellifyProd.sku.toLowerCase()),
+      );
+      const mapped = mapSellifyProductToTempo(sellifyProd, existing);
+      nextProducts = existing
+        ? nextProducts.map((item) => (item.id === existing.id ? mapped : item))
+        : [mapped, ...nextProducts];
+    }
+
+    setProducts(nextProducts);
+    void syncProductsBatch(nextProducts);
+
+    if (catRes.ok && catRes.data?.categories?.length) {
+      const builtinCats = new Set(['Smart', 'Classic', 'Luxury', 'Vintage', 'Sports', 'Digital', 'Couple', 'Minimalist', 'Kids']);
+      const addedCats = catRes.data.categories
+        .map((c) => c.name?.trim())
+        .filter((name): name is string => Boolean(name) && !builtinCats.has(name));
+      const mergedCats = [...new Set([...customCategoriesRef.current, ...addedCats])];
+      if (mergedCats.length !== customCategoriesRef.current.length) {
+        setCustomCategories(mergedCats);
+        void syncTaxonomy({ customCategories: mergedCats, customBrands: customBrandsRef.current });
+      }
+    }
+
+    notify(`Pulled ${prodRes.data.products?.length ?? 0} products from Sellify.`);
+    return true;
+  };
+
+  const syncOrdersFromSellify = async (): Promise<boolean> => {
+    const res = await pullSellifyOrders({ limit: 50 });
+    if (!res.ok || !res.data) {
+      notify(res.error || 'Unable to sync orders from Sellify. Check server .env settings.', 'error');
+      return false;
+    }
+
+    let nextOrders = [...ordersRef.current];
+    for (const remoteOrder of res.data.orders ?? []) {
+      const existing = nextOrders.find(
+        (item) =>
+          item.id === remoteOrder.externalOrderId ||
+          item.id === remoteOrder.orderNumber ||
+          item.sellifyOrderNumber === remoteOrder.orderNumber ||
+          item.id === remoteOrder.id,
+      );
+      const mapped = mapSellifyOrderToTempo(remoteOrder, existing);
+      nextOrders = existing
+        ? nextOrders.map((item) => (item.id === existing.id ? mapped : item))
+        : [mapped, ...nextOrders];
+      void syncOrder(mapped);
+    }
+
+    setOrders(nextOrders);
+    notify(`Synchronized ${res.data.orders?.length ?? 0} orders with Sellify.`);
+    return true;
+  };
+
+  const refreshOrderTracking = async (orderIdOrNumber: string): Promise<Order | null> => {
+    const existing = ordersRef.current.find(
+      (item) => item.id === orderIdOrNumber || item.sellifyOrderNumber === orderIdOrNumber,
+    );
+    const lookupKey = existing?.sellifyOrderNumber || orderIdOrNumber;
+    const res = await trackOrderInSellify(lookupKey);
+    if (!res.ok || !res.data?.order) {
+      notify(res.error || 'Unable to fetch live Sellify tracking.', 'error');
+      return null;
+    }
+    const updated = mapSellifyOrderToTempo(res.data.order, existing);
+    setOrders((previous) =>
+      existing
+        ? previous.map((item) => (item.id === existing.id ? updated : item))
+        : [updated, ...previous],
+    );
+    void syncOrder(updated);
+    notify('Order tracking updated from Sellify.');
+    return updated;
+  };
+
   const resetDemo = () => {
     setProducts(initialProducts); setCart([]); setWishlist([]); setCompare([]); setRecentlyViewed([]);
     setOrders(seedOrders); setCoupons(defaultCoupons); setCouponCode(''); setUser(null); setSettings(defaultSettings); setAdminCredentials(defaultAdminCredentials);
@@ -332,6 +524,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveProduct, deleteProduct, addReview, deleteReview, updateOrderStatus,
     updateSettings: (value, message = 'Store settings saved.') => { const normalized = normalizeSettings(value); setSettings(normalized); void syncSettings(normalized); notify(message); },
     saveCoupon, deleteCoupon: (code) => { setCoupons(coupons.filter((item) => item.code !== code)); if (couponCode === code) setCouponCode(''); void removeCoupon(code); },
-    addTaxonomy, removeTaxonomy, resetDemo, notify,
+    addTaxonomy, removeTaxonomy,
+    syncCatalogWithSellify, pullCatalogFromSellify, syncOrdersFromSellify, refreshOrderTracking,
+    resetDemo, notify,
   }}>{children}<ToastStack /></StoreContext.Provider>;
 }

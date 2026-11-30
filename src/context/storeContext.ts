@@ -42,6 +42,10 @@ export interface StoreContextValue {
   deleteCoupon: (code: string) => void;
   addTaxonomy: (kind: 'category' | 'brand', name: string) => void;
   removeTaxonomy: (kind: 'category' | 'brand', name: string) => void;
+  syncCatalogWithSellify: () => Promise<boolean>;
+  pullCatalogFromSellify: () => Promise<boolean>;
+  syncOrdersFromSellify: () => Promise<boolean>;
+  refreshOrderTracking: (orderIdOrNumber: string) => Promise<Order | null>;
   resetDemo: () => void;
   notify: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
