@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+:root { --navy: #101B2D; --gold: #C9A96E; --off: #F7F7F5; --ink: #252525; --muted: #6f7378; --line: #e2e2dc; --display: "Cormorant Garamond", Georgia, serif; --sans: "Inter", Arial, sans-serif; font-family: var(--sans); }
+* { box-sizing: border-box; }
+body { margin: 0; }
